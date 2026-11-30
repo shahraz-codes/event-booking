@@ -1286,7 +1286,7 @@ export async function addCommentByBookingId(
 
   if (!booking) throw new Error("Booking not found");
   if (booking.secretCode !== secretCode)
-    throw new Error("Invalid secret code");
+    throw new Error("Invalid PIN");
 
   return prisma.comment.create({
     data: {
@@ -1327,7 +1327,7 @@ export async function getCommentsByBookingId(
 
   if (!booking) throw new Error("Booking not found");
   if (booking.secretCode !== secretCode)
-    throw new Error("Invalid secret code");
+    throw new Error("Invalid PIN");
 
   return prisma.comment.findMany({
     where: { bookingId: booking.id },

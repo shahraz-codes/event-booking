@@ -2,18 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 import { BrowserQRCodeReader } from "@zxing/browser";
+import { decodePin } from "@/lib/pin-link";
+
+export type QRScanResult =
+  | { type: "token"; token: string }
+  | { type: "pin"; bookingId: string; pin: string };
 
 /**
- * Change 2: lets the customer authenticate on the booking-status page by
- * scanning or uploading the QR they received at booking time. The QR encodes
- * the private status URL (…/booking-status?token=<magicLinkToken>). We decode
- * it, pull out the token, and hand it back via `onToken` — the page then calls
- * the existing token-based status flow. No new server auth is required.
+ * Lets the customer authenticate on the booking-status page by scanning or
+ * uploading the QR they received at booking time. The QR encodes the private
+ * status URL — either …/booking-status?id=<bookingId>&pin=<base64url PIN>
+ * (current, non-expiring) or …/booking-status?token=<magicLinkToken> (older
+ * QRs). We decode it and hand the credentials back via `onScan`.
  */
 export default function QRScanner({
-  onToken,
+  onScan,
 }: {
-  onToken: (token: string) => void;
+  onScan: (result: QRScanResult) => void;
 }) {
   const [mode, setMode] = useState<"idle" | "camera">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -21,18 +26,22 @@ export default function QRScanner({
   // Return type of decodeFromVideoDevice: a control object with .stop().
   const controlsRef = useRef<{ stop: () => void } | null>(null);
 
-  // Pull a token out of a decoded string (a full URL or a bare token).
-  const extractToken = (text: string): string | null => {
+  // Pull credentials out of a decoded string (a full URL or a bare token).
+  const extractCredentials = (text: string): QRScanResult | null => {
     const trimmed = text.trim();
     try {
       const url = new URL(trimmed);
+      const id = url.searchParams.get("id");
+      const pin = decodePin(url.searchParams.get("pin"));
+      if (id && pin) return { type: "pin", bookingId: id, pin };
       const t = url.searchParams.get("token");
-      if (t) return t;
+      if (t) return { type: "token", token: t };
+      return null;
     } catch {
       /* not a URL — fall through */
     }
     // Bare token fallback (no spaces, reasonable length).
-    if (trimmed && !/\s/.test(trimmed)) return trimmed;
+    if (trimmed && !/\s/.test(trimmed)) return { type: "token", token: trimmed };
     return null;
   };
 
@@ -50,8 +59,8 @@ export default function QRScanner({
       const reader = new BrowserQRCodeReader();
       const result = await reader.decodeFromImageUrl(url);
       URL.revokeObjectURL(url);
-      const token = extractToken(result.getText());
-      if (token) onToken(token);
+      const creds = extractCredentials(result.getText());
+      if (creds) onScan(creds);
       else setError("Couldn't read a valid booking QR from that image.");
     } catch {
       setError("Couldn't read a QR code in that image. Try a clearer photo.");
@@ -68,11 +77,11 @@ export default function QRScanner({
         videoRef.current!,
         (result, _err, controls) => {
           if (result) {
-            const token = extractToken(result.getText());
+            const creds = extractCredentials(result.getText());
             controls.stop();
             controlsRef.current = null;
             setMode("idle");
-            if (token) onToken(token);
+            if (creds) onScan(creds);
             else setError("That QR isn't a valid booking link.");
           }
         }

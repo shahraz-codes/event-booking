@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
       );
       if (!booking) {
         return Response.json(
-          { success: false, error: "Booking not found or invalid secret code" },
+          { success: false, error: "Booking not found or invalid PIN" },
           { status: 404 }
         );
       }

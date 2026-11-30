@@ -21,8 +21,9 @@ import { format } from "date-fns";
 import DownloadReceipt from "@/components/BookingReceipt";
 import DownloadQuotation from "@/components/QuotationPDF";
 import Calendar, { useCalendarData } from "@/components/Calendar";
-import QRScanner from "@/components/QRScanner";
+import QRScanner, { type QRScanResult } from "@/components/QRScanner";
 import { BOOKING_ID_PREFIX } from "@/lib/config";
+import { decodePin } from "@/lib/pin-link";
 import { EMPTY_ORG, type OrgInfo } from "@/lib/org-info";
 
 interface BookingBasic {
@@ -148,15 +149,20 @@ function BookingStatusContent() {
   const searchParams = useSearchParams();
   const prefilledToken = searchParams.get("token") || "";
   const prefilledId = searchParams.get("id") || "";
+  const prefilledPin = decodePin(searchParams.get("pin"));
+  const hasPinLink = !prefilledToken && !!prefilledId && !!prefilledPin;
 
   const [bookingId, setBookingId] = useState(prefilledId);
   const [booking, setBooking] = useState<BookingBasic | BookingFull | null>(null);
   const [accessLevel, setAccessLevel] = useState<"basic" | "full">("basic");
   const [authToken, setAuthToken] = useState<string>(prefilledToken);
+  const [pinFromLink, setPinFromLink] = useState(hasPinLink);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [secretCode, setSecretCode] = useState("");
+  const [secretCode, setSecretCode] = useState(
+    hasPinLink && prefilledPin ? prefilledPin : ""
+  );
   const [unlocking, setUnlocking] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
 
@@ -208,7 +214,7 @@ function BookingStatusContent() {
       idOverride?: string;
       tokenOverride?: string;
       secretOverride?: string;
-    }) => {
+    }): Promise<boolean> => {
       setLoading(true);
       setError(null);
 
@@ -229,14 +235,16 @@ function BookingStatusContent() {
         if (!json.success) {
           setError(json.error || "Booking not found");
           setBooking(null);
-          return;
+          return false;
         }
 
         setBooking(json.data);
         setAccessLevel(json.accessLevel || "basic");
         if (json.data?.bookingId) setBookingId(json.data.bookingId);
+        return true;
       } catch {
         setError("Failed to fetch status. Please try again.");
+        return false;
       } finally {
         setLoading(false);
       }
@@ -244,20 +252,52 @@ function BookingStatusContent() {
     [authToken, bookingId, secretCode]
   );
 
+  const openWithPin = async (id: string, pin: string) => {
+    setAuthToken("");
+    setPinFromLink(true);
+    setBookingId(id);
+    setSecretCode(pin);
+    setUnlockError(null);
+    const ok = await fetchStatus({
+      tokenOverride: "",
+      idOverride: id,
+      secretOverride: pin,
+    });
+    if (!ok) {
+      setPinFromLink(false);
+      setSecretCode("");
+    }
+  };
+
+  const handleScan = (scan: QRScanResult) => {
+    if (scan.type === "pin") {
+      void openWithPin(scan.bookingId, scan.pin);
+      return;
+    }
+    setPinFromLink(false);
+    setAuthToken(scan.token);
+    fetchStatus({ tokenOverride: scan.token });
+  };
+
   // bootstrap from URL
   useEffect(() => {
     if (prefilledToken) {
       fetchStatus({ tokenOverride: prefilledToken });
+    } else if (prefilledId && prefilledPin) {
+      void openWithPin(prefilledId, prefilledPin);
     } else if (prefilledId) {
       fetchStatus({ idOverride: prefilledId });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefilledToken, prefilledId]);
+  }, [prefilledToken, prefilledId, prefilledPin]);
+
+  const openedViaLink = !!authToken || pinFromLink;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!bookingId.trim()) return;
     setAuthToken("");
+    setPinFromLink(false);
     setSecretCode("");
     setUnlockError(null);
     fetchStatus({ idOverride: bookingId.trim() });
@@ -276,7 +316,7 @@ function BookingStatusContent() {
       const res = await fetch(`/api/bookings/status?${sp.toString()}`);
       const json = await res.json();
       if (!json.success) {
-        setUnlockError("Invalid secret code");
+        setUnlockError("Invalid PIN");
         return;
       }
       setBooking(json.data);
@@ -425,13 +465,13 @@ function BookingStatusContent() {
           Booking Status
         </h1>
         <p className="mt-2 text-sm text-gray-600 sm:text-base">
-          {authToken
+          {openedViaLink
             ? "Opened via your private link"
             : "Enter your Booking ID to check the status"}
         </p>
       </div>
 
-      {!authToken && (
+      {!openedViaLink && (
         <form onSubmit={handleSubmit} className="mb-8 flex gap-2 sm:gap-3">
           <input
             type="text"
@@ -454,14 +494,9 @@ function BookingStatusContent() {
         </form>
       )}
 
-      {!authToken && (
+      {!openedViaLink && (
         <div className="mb-8">
-          <QRScanner
-            onToken={(t) => {
-              setAuthToken(t);
-              fetchStatus({ tokenOverride: t });
-            }}
-          />
+          <QRScanner onScan={handleScan} />
         </div>
       )}
 
@@ -729,16 +764,15 @@ function BookingStatusContent() {
                 </h3>
               </div>
               <p className="mb-3 text-xs text-brand-800">
-                Enter your secret code to access quotation details, discussion,
-                bill download, and booking actions. (Newer bookings use a private
-                link emailed/sent to you instead.)
+                Enter your PIN to access quotation details, discussion, bill
+                download, and booking actions.
               </p>
               <form onSubmit={handleUnlock} className="flex gap-2">
                 <input
                   type="text"
                   value={secretCode}
                   onChange={(e) => setSecretCode(e.target.value.toUpperCase())}
-                  placeholder="Enter secret code"
+                  placeholder="Enter PIN"
                   maxLength={6}
                   className="flex-1 rounded-lg border border-brand-300 bg-white px-3 py-2 text-center font-mono text-sm font-bold tracking-widest text-brand-900 placeholder-brand-400 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                 />
