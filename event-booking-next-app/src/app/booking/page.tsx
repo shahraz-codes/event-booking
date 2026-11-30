@@ -5,6 +5,7 @@ import Calendar, { useCalendarData } from "@/components/Calendar";
 import PhoneField from "@/components/PhoneField";
 import BookingQRCode from "@/components/BookingQRCode";
 import { EVENT_TYPES, bookingSchema, getZodErrorMessage } from "@/types";
+import { buildPinStatusPath, buildPinStatusUrl } from "@/lib/pin-link";
 import { format } from "date-fns";
 import Link from "next/link";
 
@@ -19,7 +20,6 @@ interface BookingResult {
   secretCode: string;
   notifyViaWhatsapp: boolean;
   notifyViaEmail: boolean;
-  magicLinkToken: string;
 }
 
 export default function BookingPage() {
@@ -109,15 +109,12 @@ export default function BookingPage() {
     }
   };
 
-  const buildStatusUrl = (token: string) => {
-    if (typeof window === "undefined") return `/booking-status?token=${token}`;
-    return `${window.location.origin}/booking-status?token=${token}`;
-  };
-
   const copyStatusLink = async () => {
-    if (!result?.magicLinkToken) return;
+    if (!result?.secretCode) return;
     try {
-      await navigator.clipboard.writeText(buildStatusUrl(result.magicLinkToken));
+      await navigator.clipboard.writeText(
+        buildPinStatusUrl(result.bookingId, result.secretCode)
+      );
       setLinkCopied(true);
       setTimeout(() => setLinkCopied(false), 2000);
     } catch {
@@ -129,7 +126,7 @@ export default function BookingPage() {
     if (!result) return "";
     // E.164-ish: strip non-digits. wa.me does not allow '+' / spaces.
     const phone = result.phone.replace(/[^\d]/g, "");
-    const link = buildStatusUrl(result.magicLinkToken);
+    const link = buildPinStatusUrl(result.bookingId, result.secretCode);
     const text = `Hi ${result.name}, here's the secure link to track your AR Banquets booking ${result.bookingId} and chat with us: ${link}`;
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
   };
@@ -166,14 +163,14 @@ export default function BookingPage() {
             </div>
           </div>
 
-          {/* Secret Code Display */}
+          {/* PIN Display */}
           <div className="mb-6 rounded-xl border-2 border-brand-300 bg-brand-50 p-4">
             <div className="mb-2 flex items-center justify-center gap-2">
               <svg className="h-5 w-5 text-brand-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
               </svg>
               <span className="text-sm font-semibold text-brand-900">
-                Your Secret Code
+                Your PIN
               </span>
             </div>
             <div className="flex items-center justify-center gap-2">
@@ -197,7 +194,7 @@ export default function BookingPage() {
               </button>
             </div>
             <p className="mt-3 text-xs font-medium text-brand-800">
-              Save this code! You&apos;ll need it to access your quotation, discussion, and bill.
+              Save this PIN! You&apos;ll need it to access your quotation, discussion, and bill.
             </p>
           </div>
 
@@ -208,17 +205,18 @@ export default function BookingPage() {
             </p>
             <p className="mb-3 text-xs text-gray-600">
               This personal link opens your booking, chat with us, and update
-              your booking — no login needed. Keep it safe.
+              your booking — no login needed. It doesn&apos;t expire, so keep
+              it safe.
             </p>
             <div className="mb-3 flex justify-center">
               <BookingQRCode
-                value={buildStatusUrl(result.magicLinkToken)}
+                value={buildPinStatusUrl(result.bookingId, result.secretCode)}
                 fileName={`${result.bookingId}-qr.png`}
               />
             </div>
             <div className="mb-3 flex items-center gap-2 overflow-hidden rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
               <span className="flex-1 truncate font-mono text-xs text-gray-700">
-                {buildStatusUrl(result.magicLinkToken)}
+                {buildPinStatusUrl(result.bookingId, result.secretCode)}
               </span>
               <button
                 onClick={copyStatusLink}
@@ -247,11 +245,11 @@ export default function BookingPage() {
           </div>
 
           <p className="mb-4 text-xs text-gray-500">
-            (Or use the Booking ID + Secret Code above on the Check Status page.)
+            (Or use the Booking ID + PIN above on the Check Status page.)
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
             <Link
-              href={`/booking-status?token=${result.magicLinkToken}`}
+              href={buildPinStatusPath(result.bookingId, result.secretCode)}
               className="rounded-xl bg-brand-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 transition-colors"
             >
               Open My Booking

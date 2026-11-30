@@ -3,9 +3,9 @@
 import { useRef, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 
-// Change 2: renders a QR that encodes the private status URL (which carries the
-// signed magic-link token). Scanning it on any device opens the booking-status
-// page with full access — the same credential the "Open My Booking" link uses.
+// Renders a QR that encodes the private status URL (booking ID + base64url PIN,
+// no expiry). Scanning it on any device opens the booking-status page with full
+// access — the same credential the "Open My Booking" link uses.
 export default function BookingQRCode({
   value,
   fileName = "booking-qr.png",
