@@ -21,9 +21,9 @@ import { format } from "date-fns";
 import DownloadReceipt from "@/components/BookingReceipt";
 import DownloadQuotation from "@/components/QuotationPDF";
 import Calendar, { useCalendarData } from "@/components/Calendar";
-import QRScanner, { type QRScanResult } from "@/components/QRScanner";
+import QRScanner from "@/components/QRScanner";
 import { BOOKING_ID_PREFIX } from "@/lib/config";
-import { decodePin } from "@/lib/pin-link";
+import { decodeBookingKey, type BookingKey } from "@/lib/pin-link";
 import { EMPTY_ORG, type OrgInfo } from "@/lib/org-info";
 
 interface BookingBasic {
@@ -147,22 +147,19 @@ const DIRECT_DATE_CHANGEABLE = [
 
 function BookingStatusContent() {
   const searchParams = useSearchParams();
-  const prefilledToken = searchParams.get("token") || "";
   const prefilledId = searchParams.get("id") || "";
-  const prefilledPin = decodePin(searchParams.get("pin"));
-  const hasPinLink = !prefilledToken && !!prefilledId && !!prefilledPin;
+  const prefilledKey = decodeBookingKey(searchParams.get("key"));
 
-  const [bookingId, setBookingId] = useState(prefilledId);
+  const [bookingId, setBookingId] = useState(
+    prefilledKey?.bookingId ?? prefilledId
+  );
   const [booking, setBooking] = useState<BookingBasic | BookingFull | null>(null);
   const [accessLevel, setAccessLevel] = useState<"basic" | "full">("basic");
-  const [authToken, setAuthToken] = useState<string>(prefilledToken);
-  const [pinFromLink, setPinFromLink] = useState(hasPinLink);
+  const [pinFromLink, setPinFromLink] = useState(!!prefilledKey);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [secretCode, setSecretCode] = useState(
-    hasPinLink && prefilledPin ? prefilledPin : ""
-  );
+  const [secretCode, setSecretCode] = useState(prefilledKey?.pin ?? "");
   const [unlocking, setUnlocking] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
 
@@ -192,27 +189,9 @@ function BookingStatusContent() {
 
   const { disabledDates } = useCalendarData();
 
-  const buildQuery = useCallback(
-    (overrides?: { secretCode?: string; bookingIdOverride?: string }) => {
-      const sp = new URLSearchParams();
-      if (authToken) {
-        sp.set("token", authToken);
-      } else {
-        const idForQuery =
-          overrides?.bookingIdOverride || bookingId || (booking?.bookingId ?? "");
-        if (idForQuery) sp.set("bookingId", idForQuery);
-        const code = overrides?.secretCode ?? secretCode;
-        if (code) sp.set("secretCode", code);
-      }
-      return sp.toString();
-    },
-    [authToken, bookingId, secretCode, booking]
-  );
-
   const fetchStatus = useCallback(
     async (opts?: {
       idOverride?: string;
-      tokenOverride?: string;
       secretOverride?: string;
     }): Promise<boolean> => {
       setLoading(true);
@@ -220,13 +199,9 @@ function BookingStatusContent() {
 
       try {
         const sp = new URLSearchParams();
-        if (opts?.tokenOverride ?? authToken) {
-          sp.set("token", opts?.tokenOverride ?? authToken);
-        } else {
-          sp.set("bookingId", (opts?.idOverride ?? bookingId).trim());
-          if (opts?.secretOverride ?? secretCode) {
-            sp.set("secretCode", opts?.secretOverride ?? secretCode);
-          }
+        sp.set("bookingId", (opts?.idOverride ?? bookingId).trim());
+        if (opts?.secretOverride ?? secretCode) {
+          sp.set("secretCode", opts?.secretOverride ?? secretCode);
         }
 
         const res = await fetch(`/api/bookings/status?${sp.toString()}`);
@@ -249,54 +224,41 @@ function BookingStatusContent() {
         setLoading(false);
       }
     },
-    [authToken, bookingId, secretCode]
+    [bookingId, secretCode]
   );
 
   const openWithPin = async (id: string, pin: string) => {
-    setAuthToken("");
     setPinFromLink(true);
     setBookingId(id);
     setSecretCode(pin);
     setUnlockError(null);
-    const ok = await fetchStatus({
-      tokenOverride: "",
-      idOverride: id,
-      secretOverride: pin,
-    });
+    const ok = await fetchStatus({ idOverride: id, secretOverride: pin });
     if (!ok) {
       setPinFromLink(false);
       setSecretCode("");
     }
   };
 
-  const handleScan = (scan: QRScanResult) => {
-    if (scan.type === "pin") {
-      void openWithPin(scan.bookingId, scan.pin);
-      return;
-    }
-    setPinFromLink(false);
-    setAuthToken(scan.token);
-    fetchStatus({ tokenOverride: scan.token });
+  const handleScan = (creds: BookingKey) => {
+    void openWithPin(creds.bookingId, creds.pin);
   };
+
+  const prefilledKeyId = prefilledKey?.bookingId ?? "";
+  const prefilledKeyPin = prefilledKey?.pin ?? "";
 
   // bootstrap from URL
   useEffect(() => {
-    if (prefilledToken) {
-      fetchStatus({ tokenOverride: prefilledToken });
-    } else if (prefilledId && prefilledPin) {
-      void openWithPin(prefilledId, prefilledPin);
+    if (prefilledKeyId && prefilledKeyPin) {
+      void openWithPin(prefilledKeyId, prefilledKeyPin);
     } else if (prefilledId) {
       fetchStatus({ idOverride: prefilledId });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefilledToken, prefilledId, prefilledPin]);
-
-  const openedViaLink = !!authToken || pinFromLink;
+  }, [prefilledKeyId, prefilledKeyPin, prefilledId]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!bookingId.trim()) return;
-    setAuthToken("");
     setPinFromLink(false);
     setSecretCode("");
     setUnlockError(null);
@@ -333,12 +295,11 @@ function BookingStatusContent() {
     if (!msg || !booking || accessLevel !== "full") return;
     setCommentLoading(true);
     try {
-      const body: Record<string, unknown> = { message: msg };
-      if (authToken) body.token = authToken;
-      else {
-        body.bookingId = booking.bookingId;
-        body.secretCode = secretCode.trim();
-      }
+      const body = {
+        message: msg,
+        bookingId: booking.bookingId,
+        secretCode: secretCode.trim(),
+      };
       const res = await fetch("/api/bookings/comments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -364,9 +325,7 @@ function BookingStatusContent() {
     setActionError(null);
     setActionLoading(action);
     try {
-      const auth: Record<string, string> = {};
-      if (authToken) auth.token = authToken;
-      else auth.secretCode = secretCode.trim();
+      const auth = { secretCode: secretCode.trim() };
 
       const res = await fetch(
         `/api/bookings/${encodeURIComponent(booking.bookingId)}/action`,
@@ -465,13 +424,13 @@ function BookingStatusContent() {
           Booking Status
         </h1>
         <p className="mt-2 text-sm text-gray-600 sm:text-base">
-          {openedViaLink
+          {pinFromLink
             ? "Opened via your private link"
             : "Enter your Booking ID to check the status"}
         </p>
       </div>
 
-      {!openedViaLink && (
+      {!pinFromLink && (
         <form onSubmit={handleSubmit} className="mb-8 flex gap-2 sm:gap-3">
           <input
             type="text"
@@ -494,7 +453,7 @@ function BookingStatusContent() {
         </form>
       )}
 
-      {!openedViaLink && (
+      {!pinFromLink && (
         <div className="mb-8">
           <QRScanner onScan={handleScan} />
         </div>
@@ -756,7 +715,7 @@ function BookingStatusContent() {
             )}
 
           {/* Unlock Section (when basic access) */}
-          {accessLevel === "basic" && !authToken && (
+          {accessLevel === "basic" && (
             <div className="rounded-2xl border border-brand-200 bg-brand-50 p-4 sm:p-6">
               <div className="mb-3 flex items-center gap-2">
                 <h3 className="text-sm font-semibold text-brand-900">

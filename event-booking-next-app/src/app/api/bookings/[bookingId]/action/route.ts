@@ -6,7 +6,6 @@ import {
   customerPickNewDateForConflicted,
   customerWithdrawRequest,
 } from "@/services/booking.service";
-import { verifyBookingToken } from "@/lib/magic-link";
 import { getZodErrorMessage } from "@/types";
 
 const ACTIONS = [
@@ -19,10 +18,7 @@ const ACTIONS = [
 ] as const;
 
 const authSchema = z.object({
-  token: z.string().min(1).optional(),
-  secretCode: z.string().min(1).optional(),
-}).refine((a) => a.token || a.secretCode, {
-  message: "Either token or secretCode is required",
+  secretCode: z.string().min(1, "PIN is required"),
 });
 
 const bodySchema = z.object({
@@ -48,16 +44,6 @@ export async function POST(
     }
 
     const { action, auth, reason, newDate } = parsed.data;
-
-    if (auth.token) {
-      const v = verifyBookingToken(auth.token);
-      if (!v.valid || v.bookingId !== bookingId) {
-        return Response.json(
-          { success: false, error: "Invalid or expired access link" },
-          { status: 401 }
-        );
-      }
-    }
 
     switch (action) {
       case "cancel":

@@ -5,7 +5,7 @@ import Calendar, { useCalendarData } from "@/components/Calendar";
 import PhoneField from "@/components/PhoneField";
 import BookingQRCode from "@/components/BookingQRCode";
 import { EVENT_TYPES, bookingSchema, getZodErrorMessage } from "@/types";
-import { buildPinStatusPath, buildPinStatusUrl } from "@/lib/pin-link";
+import { buildBookingKeyPath, buildBookingKeyUrl } from "@/lib/pin-link";
 import { format } from "date-fns";
 import Link from "next/link";
 
@@ -113,7 +113,7 @@ export default function BookingPage() {
     if (!result?.secretCode) return;
     try {
       await navigator.clipboard.writeText(
-        buildPinStatusUrl(result.bookingId, result.secretCode)
+        buildBookingKeyUrl(result.bookingId, result.secretCode)
       );
       setLinkCopied(true);
       setTimeout(() => setLinkCopied(false), 2000);
@@ -126,7 +126,7 @@ export default function BookingPage() {
     if (!result) return "";
     // E.164-ish: strip non-digits. wa.me does not allow '+' / spaces.
     const phone = result.phone.replace(/[^\d]/g, "");
-    const link = buildPinStatusUrl(result.bookingId, result.secretCode);
+    const link = buildBookingKeyUrl(result.bookingId, result.secretCode);
     const text = `Hi ${result.name}, here's the secure link to track your AR Banquets booking ${result.bookingId} and chat with us: ${link}`;
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
   };
@@ -210,13 +210,13 @@ export default function BookingPage() {
             </p>
             <div className="mb-3 flex justify-center">
               <BookingQRCode
-                value={buildPinStatusUrl(result.bookingId, result.secretCode)}
+                value={buildBookingKeyUrl(result.bookingId, result.secretCode)}
                 fileName={`${result.bookingId}-qr.png`}
               />
             </div>
             <div className="mb-3 flex items-center gap-2 overflow-hidden rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
               <span className="flex-1 truncate font-mono text-xs text-gray-700">
-                {buildPinStatusUrl(result.bookingId, result.secretCode)}
+                {buildBookingKeyUrl(result.bookingId, result.secretCode)}
               </span>
               <button
                 onClick={copyStatusLink}
@@ -249,7 +249,7 @@ export default function BookingPage() {
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
             <Link
-              href={buildPinStatusPath(result.bookingId, result.secretCode)}
+              href={buildBookingKeyPath(result.bookingId, result.secretCode)}
               className="rounded-xl bg-brand-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 transition-colors"
             >
               Open My Booking

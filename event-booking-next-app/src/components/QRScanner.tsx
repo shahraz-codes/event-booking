@@ -2,23 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import { BrowserQRCodeReader } from "@zxing/browser";
-import { decodePin } from "@/lib/pin-link";
-
-export type QRScanResult =
-  | { type: "token"; token: string }
-  | { type: "pin"; bookingId: string; pin: string };
+import { decodeBookingKey, type BookingKey } from "@/lib/pin-link";
 
 /**
  * Lets the customer authenticate on the booking-status page by scanning or
  * uploading the QR they received at booking time. The QR encodes the private
- * status URL — either …/booking-status?id=<bookingId>&pin=<base64url PIN>
- * (current, non-expiring) or …/booking-status?token=<magicLinkToken> (older
- * QRs). We decode it and hand the credentials back via `onScan`.
+ * status URL (…/booking-status?key=<base64url("bookingId:PIN")>). We decode
+ * it and hand the booking ID + PIN back via `onScan`.
  */
 export default function QRScanner({
   onScan,
 }: {
-  onScan: (result: QRScanResult) => void;
+  onScan: (creds: BookingKey) => void;
 }) {
   const [mode, setMode] = useState<"idle" | "camera">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -26,23 +21,16 @@ export default function QRScanner({
   // Return type of decodeFromVideoDevice: a control object with .stop().
   const controlsRef = useRef<{ stop: () => void } | null>(null);
 
-  // Pull credentials out of a decoded string (a full URL or a bare token).
-  const extractCredentials = (text: string): QRScanResult | null => {
+  // Pull credentials out of a decoded string (a full URL or a raw key).
+  const extractCredentials = (text: string): BookingKey | null => {
     const trimmed = text.trim();
     try {
       const url = new URL(trimmed);
-      const id = url.searchParams.get("id");
-      const pin = decodePin(url.searchParams.get("pin"));
-      if (id && pin) return { type: "pin", bookingId: id, pin };
-      const t = url.searchParams.get("token");
-      if (t) return { type: "token", token: t };
-      return null;
+      return decodeBookingKey(url.searchParams.get("key"));
     } catch {
-      /* not a URL — fall through */
+      /* not a URL — treat as a raw key */
     }
-    // Bare token fallback (no spaces, reasonable length).
-    if (trimmed && !/\s/.test(trimmed)) return { type: "token", token: trimmed };
-    return null;
+    return decodeBookingKey(trimmed);
   };
 
   const stopCamera = () => {
