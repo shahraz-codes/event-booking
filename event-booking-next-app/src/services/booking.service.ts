@@ -174,41 +174,21 @@ export async function getBookingByBookingIdWithSecret(
 }
 
 /**
- * Token-authorised full view (Phase 4 magic-link path).
- * Caller must have already verified the token signature; this just loads
- * the booking by its public bookingId with all sensitive fields included.
- */
-export async function getBookingByBookingIdForToken(bookingId: string) {
-  const booking = await prisma.booking.findUnique({
-    where: { bookingId },
-    select: BOOKING_SENSITIVE_SELECT,
-  });
-  return booking;
-}
-
-/**
  * Looks up the internal id + status for a customer-initiated action.
  * Used by /api/bookings/[bookingId]/action to validate `auth` against the
  * booking before routing.
  */
 async function authorizeCustomerAccess(
   bookingId: string,
-  auth: { token?: string; secretCode?: string }
+  auth: { secretCode: string }
 ) {
   const booking = await prisma.booking.findUnique({
     where: { bookingId },
     select: { id: true, secretCode: true, status: true, date: true },
   });
   if (!booking) return null;
-
-  if (auth.secretCode) {
-    if (booking.secretCode !== auth.secretCode) return null;
-    return booking;
-  }
-  // token-only callers: the token's signature has already been verified by
-  // the route, and the token's bid claim equals bookingId. No extra check.
-  if (auth.token) return booking;
-  return null;
+  if (!auth.secretCode || booking.secretCode !== auth.secretCode) return null;
+  return booking;
 }
 
 export async function getAllBookings(
@@ -560,7 +540,7 @@ const DIRECT_CANCELLABLE_STATUSES: BookingStatus[] = [
  */
 export async function customerCancelBooking(
   bookingId: string,
-  auth: { token?: string; secretCode?: string },
+  auth: { secretCode: string },
   reason?: string
 ) {
   const access = await authorizeCustomerAccess(bookingId, auth);
@@ -619,7 +599,7 @@ export async function customerCancelBooking(
  */
 export async function customerWithdrawRequest(
   bookingId: string,
-  auth: { token?: string; secretCode?: string }
+  auth: { secretCode: string }
 ) {
   const access = await authorizeCustomerAccess(bookingId, auth);
   if (!access) throw new Error("Booking not found or unauthorized");
@@ -768,7 +748,7 @@ async function ensureDateFree(
  */
 export async function customerChangeDate(
   bookingId: string,
-  auth: { token?: string; secretCode?: string },
+  auth: { secretCode: string },
   newDateStr: string,
   reason?: string
 ) {
@@ -979,7 +959,7 @@ export async function acknowledgeDateChange(id: string) {
  */
 export async function customerPickNewDateForConflicted(
   bookingId: string,
-  auth: { token?: string; secretCode?: string },
+  auth: { secretCode: string },
   newDateStr: string,
   reason?: string
 ) {

@@ -2,7 +2,6 @@ import { NextRequest } from "next/server";
 import { bookingSchema, getZodErrorMessage } from "@/types";
 import { createBooking } from "@/services/booking.service";
 import { getCalendarData } from "@/services/calendar.service";
-import { signBookingToken } from "@/lib/magic-link";
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,10 +26,9 @@ export async function POST(request: NextRequest) {
     }
 
     const booking = await createBooking(parsed.data);
-    const magicLinkToken = signBookingToken(booking.bookingId);
 
     return Response.json(
-      { success: true, data: { ...booking, magicLinkToken } },
+      { success: true, data: booking },
       { status: 201 }
     );
   } catch (error) {

@@ -13,7 +13,7 @@ export interface TemplateContext {
   bookingId: string;
   /** ISO date (e.g. 2026-12-15) */
   bookingDate: string;
-  /** Magic-link URL pointing at /booking-status?token=... */
+  /** Private status URL pointing at /booking-status?key=... */
   statusUrl?: string;
   /** Free-text amount string, already formatted (e.g. "₹50,000") */
   amount?: string;
