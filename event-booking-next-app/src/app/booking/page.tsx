@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState, FormEvent } from "react";
-import Calendar, { useCalendarData } from "@/components/Calendar";
+import Calendar, {
+  IN_PROGRESS_DATE_NOTE,
+  useCalendarData,
+} from "@/components/Calendar";
 import PhoneField from "@/components/PhoneField";
 import BookingQRCode from "@/components/BookingQRCode";
 import { EVENT_TYPES, bookingSchema, getZodErrorMessage } from "@/types";
@@ -23,7 +26,11 @@ interface BookingResult {
 }
 
 export default function BookingPage() {
-  const { disabledDates, loading: calendarLoading } = useCalendarData();
+  const {
+    disabledDates,
+    inProgressDates,
+    loading: calendarLoading,
+  } = useCalendarData();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: "",
@@ -310,6 +317,7 @@ export default function BookingPage() {
                 setUnavailableNote(null);
               }}
               disabledDates={disabledDates}
+              inProgressDates={inProgressDates}
               onDisabledDateClick={(d) =>
                 setUnavailableNote(
                   `${format(new Date(d + "T00:00:00"), "EEEE, MMMM d, yyyy")} is not available. Please choose another date.`
@@ -320,6 +328,11 @@ export default function BookingPage() {
           {unavailableNote && (
             <p className="mt-3 text-sm text-amber-700" role="status">
               {unavailableNote}
+            </p>
+          )}
+          {selectedDate && inProgressDates.includes(selectedDate) && (
+            <p className="mt-3 text-sm text-amber-700" role="status">
+              {IN_PROGRESS_DATE_NOTE}
             </p>
           )}
         </div>

@@ -20,7 +20,10 @@ import {
 import { format } from "date-fns";
 import DownloadReceipt from "@/components/BookingReceipt";
 import DownloadQuotation from "@/components/QuotationPDF";
-import Calendar, { useCalendarData } from "@/components/Calendar";
+import Calendar, {
+  IN_PROGRESS_DATE_NOTE,
+  useCalendarData,
+} from "@/components/Calendar";
 import QRScanner from "@/components/QRScanner";
 import { BOOKING_ID_PREFIX } from "@/lib/config";
 import { decodeBookingKey, type BookingKey } from "@/lib/pin-link";
@@ -187,7 +190,7 @@ function BookingStatusContent() {
       .catch(() => {});
   }, []);
 
-  const { disabledDates } = useCalendarData();
+  const { disabledDates, inProgressDates } = useCalendarData();
 
   const fetchStatus = useCallback(
     async (opts?: {
@@ -1040,14 +1043,20 @@ function BookingStatusContent() {
         >
           <p className="mb-3 text-sm text-gray-700">
             {dateModalMode === "request"
-              ? "Your booking is already approved. Submit a request and the admin will review."
-              : "Pick a new date from the calendar below. Greyed-out dates are unavailable."}
+              ? "Your booking is already approved. Submit a request and the admin will review. Red dates are booked. Amber dates already have a booking in progress."
+              : "Pick a new date from the calendar below. Red dates are booked. Amber dates have a booking in progress and can still be chosen."}
           </p>
           <Calendar
             selectedDate={newDate}
             onDateSelect={setNewDate}
             disabledDates={disabledDates}
+            inProgressDates={inProgressDates}
           />
+          {newDate && inProgressDates.includes(newDate) && (
+            <p className="mt-3 text-sm text-amber-700" role="status">
+              {IN_PROGRESS_DATE_NOTE}
+            </p>
+          )}
           <label className="mb-1 mt-3 block text-xs font-medium text-gray-700">
             Reason{dateModalMode === "request" ? " (required)" : " (optional)"}
           </label>

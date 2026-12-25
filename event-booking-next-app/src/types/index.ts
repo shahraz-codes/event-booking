@@ -125,6 +125,8 @@ export interface BookingRecord {
 export interface CalendarData {
   bookedDates: string[];
   blockedDates: string[];
+  /** Selectable days that already have an open booking request. Dates only. */
+  inProgressDates: string[];
 }
 
 export interface ApiResponse<T = unknown> {
