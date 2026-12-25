@@ -24,10 +24,19 @@ export interface CalendarDateBookings {
   pending: string[];
 }
 
+/** Shown when the customer selects a day that already has an open request. */
+export const IN_PROGRESS_DATE_NOTE =
+  "This date already has a booking request in progress. You can still submit a request; only one booking can be approved for this day.";
+
 interface CalendarProps {
   selectedDate: string | null;
   onDateSelect: (date: string) => void;
   disabledDates?: string[];
+  /**
+   * Selectable days with an open request. Passing the array (even empty)
+   * switches the legend to the customer scale: Booked and Booking in progress.
+   */
+  inProgressDates?: string[];
   readOnly?: boolean;
   dateInfo?: Record<string, CalendarDateBookings>;
   /** UX-6: optional feedback when the user taps an unavailable day. */
@@ -38,6 +47,7 @@ export default function Calendar({
   selectedDate,
   onDateSelect,
   disabledDates = [],
+  inProgressDates,
   readOnly = false,
   dateInfo,
   onDisabledDateClick,
@@ -47,6 +57,8 @@ export default function Calendar({
   const today = startOfDay(new Date());
 
   const disabledSet = new Set(disabledDates);
+  const inProgressSet = new Set(inProgressDates ?? []);
+  const showCustomerScale = inProgressDates !== undefined;
 
   const clearHover = (dateStr: string) =>
     setHovered((d) => (d === dateStr ? null : d));
@@ -113,6 +125,10 @@ export default function Calendar({
         const isPast = isBefore(day, today);
         const isDisabled = disabledSet.has(dateStr) || isPast;
         const isSelected = selectedDate === dateStr;
+        // Amber only on a still-selectable day in the visible month. A booked
+        // or past day keeps the disabled style even if it is also in progress.
+        const isInProgress =
+          inProgressSet.has(dateStr) && isCurrentMonth && !isDisabled;
 
         const cellDay = day;
 
@@ -157,12 +173,17 @@ export default function Calendar({
                     ? "bg-brand-600 text-white shadow-md"
                     : isDisabled
                       ? "cursor-not-allowed bg-red-50 text-red-300 line-through"
-                      : "text-gray-700 hover:bg-brand-100 hover:text-brand-900"
+                      : isInProgress
+                        ? "bg-amber-100 text-amber-900 hover:bg-amber-200"
+                        : "text-gray-700 hover:bg-brand-100 hover:text-brand-900"
               } ${isToday && !isSelected ? "ring-2 ring-brand-400" : ""}`}
             >
               {format(cellDay, "d")}
               {isDisabled && isCurrentMonth && !isPast && (
                 <span className="absolute bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-red-400" />
+              )}
+              {isSelected && isInProgress && (
+                <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-amber-300" />
               )}
               {showPendingMarker && (
                 <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-amber-400" />
@@ -212,8 +233,14 @@ export default function Calendar({
       <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-gray-500">
         <div className="flex items-center gap-1.5">
           <span className="inline-block h-3 w-3 rounded bg-red-50 border border-red-200" />
-          Unavailable
+          {showCustomerScale ? "Booked" : "Unavailable"}
         </div>
+        {showCustomerScale && (
+          <div className="flex items-center gap-1.5">
+            <span className="inline-block h-3 w-3 rounded bg-amber-100 border border-amber-300" />
+            Booking in progress
+          </div>
+        )}
         <div className="flex items-center gap-1.5">
           <span className="inline-block h-3 w-3 rounded bg-brand-600" />
           Selected
@@ -236,6 +263,7 @@ export default function Calendar({
 
 export function useCalendarData() {
   const [disabledDates, setDisabledDates] = useState<string[]>([]);
+  const [inProgressDates, setInProgressDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchCalendar = useCallback(async () => {
@@ -245,6 +273,7 @@ export function useCalendarData() {
       if (json.success) {
         const all = [...json.data.bookedDates, ...json.data.blockedDates];
         setDisabledDates([...new Set<string>(all)]);
+        setInProgressDates(json.data.inProgressDates ?? []);
       }
     } catch (err) {
       console.error("Failed to fetch calendar:", err);
@@ -259,5 +288,5 @@ export function useCalendarData() {
     return () => clearInterval(interval);
   }, [fetchCalendar]);
 
-  return { disabledDates, loading, refetch: fetchCalendar };
+  return { disabledDates, inProgressDates, loading, refetch: fetchCalendar };
 }

@@ -2,25 +2,48 @@ import { prisma } from "@/lib/prisma";
 import { BookingStatus } from "@/generated/prisma/client";
 import { format } from "date-fns";
 
+// Open requests that do not yet hold the day. Cancellation, conflict, and the
+// current date of a date-change stay red via approved/blocked data instead.
+const OPEN_REQUEST_STATUSES: BookingStatus[] = [
+  "PENDING",
+  "QUOTATION_SENT",
+  "QUOTATION_FINALIZED",
+];
+
 export async function getCalendarData() {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const [approvedBookings, blockedDates] = await Promise.all([
-    prisma.booking.findMany({
-      where: {
-        status: "APPROVED",
-        date: { gte: today },
-      },
-      select: { date: true },
-    }),
-    prisma.blockedDate.findMany({
-      where: {
-        date: { gte: today },
-      },
-      select: { date: true },
-    }),
-  ]);
+  const [approvedBookings, blockedDates, openRequests, dateChangeTargets] =
+    await Promise.all([
+      prisma.booking.findMany({
+        where: {
+          status: "APPROVED",
+          date: { gte: today },
+        },
+        select: { date: true },
+      }),
+      prisma.blockedDate.findMany({
+        where: {
+          date: { gte: today },
+        },
+        select: { date: true },
+      }),
+      prisma.booking.findMany({
+        where: {
+          status: { in: OPEN_REQUEST_STATUSES },
+          date: { gte: today },
+        },
+        select: { date: true },
+      }),
+      prisma.booking.findMany({
+        where: {
+          status: "DATE_CHANGE_REQUESTED",
+          requestedNewDate: { gte: today },
+        },
+        select: { requestedNewDate: true },
+      }),
+    ]);
 
   const bookedDateStrings = approvedBookings.map((b: { date: Date }) =>
     format(b.date, "yyyy-MM-dd")
@@ -28,10 +51,20 @@ export async function getCalendarData() {
   const blockedDateStrings = blockedDates.map((d: { date: Date }) =>
     format(d.date, "yyyy-MM-dd")
   );
+  const unavailable = new Set([...bookedDateStrings, ...blockedDateStrings]);
+
+  const inProgressDateStrings = [
+    ...openRequests.map((b: { date: Date }) => format(b.date, "yyyy-MM-dd")),
+    ...dateChangeTargets.flatMap(
+      (b: { requestedNewDate: Date | null }) =>
+        b.requestedNewDate ? [format(b.requestedNewDate, "yyyy-MM-dd")] : []
+    ),
+  ].filter((date) => !unavailable.has(date));
 
   return {
     bookedDates: bookedDateStrings,
     blockedDates: blockedDateStrings,
+    inProgressDates: [...new Set(inProgressDateStrings)],
   };
 }
 
